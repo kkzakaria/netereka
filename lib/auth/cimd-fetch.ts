@@ -39,11 +39,15 @@ export async function fetchClientMetadataResource(
     throw new TypeError("CIMD : l'hôte doit être publiquement routable");
   }
 
-  // La bibliothèque demande redirect: "error". On n'en dépend pas pour la sécurité
-  // (on force "manual" plus bas), mais un changement amont vers "follow" doit
-  // casser bruyamment plutôt que régresser en silence.
-  if (init?.redirect !== undefined && init.redirect !== "error") {
-    throw new TypeError(`CIMD : redirect "${init.redirect}" inattendu (attendu "error")`);
+  // La bibliothèque demandait redirect: "error" (cimd 1.7.6) et demande "manual"
+  // depuis (1.7.27). On n'en dépend pas pour la sécurité (on force "manual" plus
+  // bas) : les deux refusent de suivre, les deux sont acceptés. Seul un passage
+  // amont à "follow" doit casser bruyamment plutôt que régresser en silence.
+  // Incident du 2026-12-01 : ce garde n'acceptait que "error", la montée de
+  // version (#437) l'a fait jeter sur CHAQUE récupération, et toute connexion MCP
+  // répondait `invalid_client` « Failed to fetch metadata document ».
+  if (init?.redirect !== undefined && init.redirect !== "error" && init.redirect !== "manual") {
+    throw new TypeError(`CIMD : redirect "${init.redirect}" inattendu (attendu "manual" ou "error")`);
   }
 
   const method = (init?.method ?? "GET").toUpperCase();

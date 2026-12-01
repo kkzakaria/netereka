@@ -1,4 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { fetchClientMetadataResource } from "@/lib/auth/cimd-fetch";
 
 describe("fetchClientMetadataResource", () => {
@@ -35,9 +37,31 @@ describe("fetchClientMetadataResource", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("accepte redirect: \"error\" (ce que demande la bibliothèque) mais force manual", async () => {
-    await fetchClientMetadataResource("https://client.example/cimd.json", { redirect: "error" });
+  // "manual" est ce que @better-auth/cimd 1.7.27 passe réellement ; "error" ce que
+  // passait 1.7.6. Refuser l'un des deux casse toute connexion MCP en production.
+  it.each(["manual", "error"] as const)("accepte redirect: %j et force manual", async (redirect) => {
+    await fetchClientMetadataResource("https://client.example/cimd.json", { redirect });
     expect((fetchMock.mock.calls[0] as [URL, RequestInit])[1].redirect).toBe("manual");
+  });
+
+  // Contrat avec la bibliothèque INSTALLÉE, pas avec une hypothèse écrite à la
+  // main : le test ci-dessus figeait "error", il est resté vert pendant que
+  // @better-auth/cimd 1.7.27 passait "manual" et que le transport jetait sur
+  // chaque récupération (incident du 2026-12-01, toute connexion MCP en
+  // `invalid_client`). On relit le source réel de l'appel et on rejoue chaque
+  // valeur de `redirect` qu'il transmet.
+  it("accepte chaque valeur de redirect que la bibliothèque installée transmet réellement", async () => {
+    const require = createRequire(import.meta.url);
+    const source = readFileSync(require.resolve("@better-auth/cimd"), "utf8");
+    const appels = [...source.matchAll(/fetchClientMetadataResource\(clientIdUrl,\s*\{([^}]*)\}/g)];
+    expect(appels.length, "appel au transport introuvable dans @better-auth/cimd : relire la bibliothèque").toBeGreaterThan(0);
+    for (const [, options] of appels) {
+      const valeur = options.match(/redirect:\s*"([^"]+)"/)?.[1];
+      expect(valeur, "la bibliothèque ne transmet plus `redirect` : relire le garde").toBeDefined();
+      fetchMock.mockClear();
+      await fetchClientMetadataResource("https://client.example/cimd.json", { redirect: valeur as RequestRedirect });
+      expect((fetchMock.mock.calls[0] as [URL, RequestInit])[1].redirect).toBe("manual");
+    }
   });
 
   it("échoue bruyamment si la bibliothèque passe à redirect: \"follow\"", async () => {
