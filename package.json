@@ -68,7 +68,7 @@
     "@lexical/selection": "^0.51.0",
     "@lexical/utils": "^0.51.0",
     "@modelcontextprotocol/server": "^2.3.0",
-    "@opennextjs/cloudflare": "^1.20.18",
+    "@opennextjs/cloudflare": "^1.20.19",
     "@tailwindcss/typography": "^0.5.20",
     "better-auth": "~1.7.15",
     "class-variance-authority": "^0.7.1",
@@ -97,7 +97,7 @@
     "zustand": "^5.0.15"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261002.1",
+    "@cloudflare/workers-types": "^5.20261128.1",
     "@commitlint/cli": "^20.5.0",
     "@commitlint/config-conventional": "^20.5.0",
     "@modelcontextprotocol/client": "^2.3.0",
@@ -111,13 +111,13 @@
     "better-sqlite3": "^13.0.3",
     "drizzle-kit": "^0.31.11",
     "eslint": "^9",
-    "eslint-config-next": "^16.3.8",
+    "eslint-config-next": "^16.4.6",
     "husky": "^9.1.7",
     "shadcn": "^4.23.0",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "5.9.3",
     "vitest": "^5.0.3",
-    "wrangler": "^4.156.0"
+    "wrangler": "^4.169.0"
   }
 }
