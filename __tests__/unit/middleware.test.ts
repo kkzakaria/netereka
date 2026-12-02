@@ -125,3 +125,57 @@ describe("middleware : la canonicalisation du domaine", () => {
     expect(new URL(res.headers.get("location")!).hostname).toBe("netereka.ci");
   });
 });
+
+describe("middleware : un client MCP qui frappe à la racine", () => {
+  /**
+   * Mesuré le 2026-12-02 (`wrangler tail`) : un connecteur Claude Desktop
+   * déclaré sur `https://netereka.ci` au lieu de `…/api/mcp` termine OAuth
+   * (la découverte à la racine fonctionne), puis envoie TOUT son JSON-RPC en
+   * `POST /` — et reçoit la page d'accueil, en HTML, en ~1,5 s. Le client
+   * abandonne et n'affiche que « Le serveur ne répond pas ». Rien ne nommait
+   * la faute de saisie ; cette réponse la nomme.
+   */
+  const postMcp = (entetes: Record<string, string>, corps: unknown = { jsonrpc: "2.0", id: 7, method: "server/discover" }) =>
+    new NextRequest(new URL("https://netereka.ci/"), {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream", ...entetes },
+      body: typeof corps === "string" ? corps : JSON.stringify(corps),
+    });
+
+  it.each([
+    [{ "mcp-protocol-version": "2026-07-28", "mcp-method": "server/discover" }],
+    // La première requête observée ne portait que la version (client httpx, protocole 2025).
+    [{ "mcp-protocol-version": "2025-11-25" }],
+  ])("répond une erreur JSON-RPC qui désigne /api/mcp (%o)", async (entetes) => {
+    const res = await middleware(postMcp(entetes));
+    expect(res.status).toBe(404);
+    expect(res.headers.get("content-type")).toMatch(/^application\/json/);
+    const corps = (await res.json()) as { jsonrpc: string; id: unknown; error: { message: string; data: unknown } };
+    expect(corps.jsonrpc).toBe("2.0");
+    expect(corps.id).toBe(7);
+    expect(corps.error.message).toContain("https://netereka.ci/api/mcp");
+    expect(corps.error.data).toEqual({ endpoint: "https://netereka.ci/api/mcp" });
+  });
+
+  it("répond id null quand le corps n'est pas du JSON-RPC lisible", async () => {
+    const res = await middleware(postMcp({ "mcp-protocol-version": "2026-07-28" }, "pas du json"));
+    expect(res.status).toBe(404);
+    expect(((await res.json()) as { id: unknown }).id).toBeNull();
+  });
+
+  // Les Server Actions de Next postent aussi sur `/` : elles ne portent aucun
+  // en-tête MCP et ne doivent pas être touchées.
+  it("laisse passer un POST / sans en-tête MCP (Server Action)", async () => {
+    const r = new NextRequest(new URL("https://netereka.ci/"), {
+      method: "POST",
+      headers: { "next-action": "abc123", "content-type": "text/plain" },
+      body: "[]",
+    });
+    expect((await middleware(r)).status).toBe(200);
+  });
+
+  it("ne touche pas un GET / même porteur d'en-têtes MCP", async () => {
+    const r = new NextRequest(new URL("https://netereka.ci/"), { headers: { "mcp-protocol-version": "2026-07-28" } });
+    expect((await middleware(r)).status).toBe(200);
+  });
+});
