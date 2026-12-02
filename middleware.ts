@@ -15,6 +15,34 @@ export const PROTECTED_PATHS = ["/account", "/apercu", "/checkout", "/dashboard"
 const SESSION_COOKIE = "better-auth.session_token";
 const SECURE_SESSION_COOKIE = "__Secure-better-auth.session_token";
 
+function estRequeteMcp(request: NextRequest): boolean {
+  return request.headers.has("mcp-protocol-version") || request.headers.has("mcp-method");
+}
+
+async function mauvaiseAdresseMcp(request: NextRequest): Promise<NextResponse> {
+  const endpoint = `${request.nextUrl.origin}/api/mcp`;
+  let id: string | number | null = null;
+  try {
+    const corps: unknown = await request.json();
+    const brut = corps && typeof corps === "object" && "id" in corps ? corps.id : null;
+    if (typeof brut === "string" || typeof brut === "number") id = brut;
+  } catch {
+    // Corps illisible : `id: null`, comme le veut JSON-RPC quand l'id est inconnu.
+  }
+  return NextResponse.json(
+    {
+      jsonrpc: "2.0",
+      id,
+      error: {
+        code: -32601,
+        message: `Aucun serveur MCP à cette adresse. Configurez le connecteur sur ${endpoint}`,
+        data: { endpoint },
+      },
+    },
+    { status: 404 },
+  );
+}
+
 export async function middleware(request: NextRequest) {
   const { hostname, pathname } = request.nextUrl;
 
@@ -23,6 +51,15 @@ export async function middleware(request: NextRequest) {
     const url = request.nextUrl.clone();
     url.hostname = "netereka.ci";
     return NextResponse.redirect(url, 301);
+  }
+
+  // Un client MCP configuré sur la racine au lieu de `/api/mcp` termine OAuth
+  // (la découverte à la racine fonctionne), puis poste son JSON-RPC sur `/` et
+  // reçoit la page d'accueil en HTML : Claude Desktop n'affiche alors que « Le
+  // serveur ne répond pas » (mesuré le 2026-12-02). On nomme la faute.
+  // Les Server Actions postent aussi sur `/`, mais sans en-tête `mcp-*`.
+  if (pathname === "/" && request.method === "POST" && estRequeteMcp(request)) {
+    return mauvaiseAdresseMcp(request);
   }
 
   // Add Link preload header for homepage LCP — browser starts hero image fetch at TTFB.
